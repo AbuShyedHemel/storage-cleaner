@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Storage Cleaner for Windows: a local-only web UI that frees memory, clears
-// known-safe caches and build output, manages startup apps and applies a few
-// reversible performance settings.
+// Vela for Windows: a local-only device helper. Frees memory, clears
+// known-safe caches and build output, manages startup apps, applies a few
+// reversible performance settings and runs quick fixes. The interface is
+// index.html plus the files in ui/.
 //
-//   node windows\server.mjs        (or double-click "Storage Cleaner.cmd")
+//   node windows\server.mjs        (or double-click "Vela.cmd")
 //
-// Env: PORT (default 7799, 0 = random), TOKEN, LOG_DIR (default %LOCALAPPDATA%\Storage Cleaner),
+// Env: PORT (default 7799, 0 = random), TOKEN, LOG_DIR (default %LOCALAPPDATA%\Vela),
 //      PROJECT_ROOTS (comma list of folders to scan for node_modules etc.), NO_OPEN=1, APP_PROFILE.
 //
 // Everything Windows-specific that Node cannot do on its own lives in helper.cs,
@@ -33,7 +34,7 @@ const ROAMING = ENV.APPDATA || path.join(HOME, 'AppData', 'Roaming');
 const WINDIR = ENV.SystemRoot || 'C:\\Windows';
 const PROGRAMDATA = ENV.ProgramData || 'C:\\ProgramData';
 const SYSDRIVE = (ENV.SystemDrive || 'C:').toUpperCase();
-const DATA_DIR = ENV.LOG_DIR || path.join(LOCAL, 'Storage Cleaner');
+const DATA_DIR = ENV.LOG_DIR || path.join(LOCAL, 'Vela');
 const APP_PROFILE = ENV.APP_PROFILE || DATA_DIR; // our own window's browser profiles live under here
 let PORT = Number(ENV.PORT ?? 7799);
 const TOKEN = ENV.TOKEN || crypto.randomBytes(16).toString('hex');
@@ -486,15 +487,15 @@ async function memory() {
   // The tray app (it wrote its pid to session.json) is part of us too.
   try { self.add(JSON.parse((await fs.readFile(path.join(DATA_DIR, 'session.json'), 'utf8')).replace(/^﻿/, '')).pid); } catch {}
   // Our window is an Edge app window with its own profile. Keep it apart from
-  // the user's Edge so "End" on Edge can't close Storage Cleaner itself.
+  // the user's Edge so "End" on Edge can't close Vela itself.
   const prof = APP_PROFILE.toLowerCase();
   const ownWindow = new Set(edge.filter((r) => r.cmd && r.cmd.toLowerCase().includes(prof)).map((r) => r.pid));
   const groups = new Map();
   for (const p of procs) {
-    const mine = ownWindow.has(p.pid) || p.name.toLowerCase() === 'storagecleaner';
-    const key = mine ? 'storage cleaner window' : p.name.toLowerCase();
+    const mine = ownWindow.has(p.pid) || p.name.toLowerCase() === 'vela';
+    const key = mine ? 'vela window' : p.name.toLowerCase();
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { key, name: p.name, title: mine ? 'Storage Cleaner window' : null, company: null, path: null, count: 0, ws: 0, priv: 0, cpu: 0, pids: [], services: 0, self: mine }));
+    if (!g) groups.set(key, (g = { key, name: p.name, title: mine ? 'Vela window' : null, company: null, path: null, count: 0, ws: 0, priv: 0, cpu: 0, pids: [], services: 0, self: mine }));
     g.count++; g.ws += p.ws; g.priv += p.priv; g.cpu += p.cpu; g.pids.push(p.pid);
     if (p.session === 0) g.services++;
     if (!g.title && p.desc) g.title = p.desc;
@@ -580,9 +581,99 @@ async function tweaks() {
 }
 
 const SETTINGS_URIS = new Set(['ms-settings:storagesense', 'ms-settings:startupapps', 'ms-settings:powersleep', 'ms-settings:windowsupdate',
-  'ms-settings:appsfeatures', 'ms-settings:easeofaccess-visualeffects', 'ms-settings:privacy-backgroundapps', 'ms-settings:about']);
+  'ms-settings:appsfeatures', 'ms-settings:easeofaccess-visualeffects', 'ms-settings:privacy-backgroundapps', 'ms-settings:about',
+  'ms-settings:bluetooth', 'ms-settings:dateandtime']);
+
+// Runs a PowerShell fix whose last output line is JSON.
+async function psJson(script, timeout) {
+  const r = await ps(script, { timeout });
+  const line = r.stdout.trim().split(/\r?\n/).filter(Boolean).pop() || '';
+  try { return JSON.parse(line); } catch { throw new Error((r.stderr || r.stdout).trim().slice(0, 300) || 'The fix did not finish.'); }
+}
+const needAdmin = (what) => { if (!IS_ADMIN) throw new Error(`Run Vela as administrator to ${what}.`); };
+const list = (a) => [].concat(a ?? []).filter(Boolean);
 
 const ACTIONS = {
+  // Bluetooth that vanished or shows as "Unknown USB Device (Device Descriptor
+  // Request Failed)": remove the failed device and stale Bluetooth radio entries,
+  // restart the USB hub it hangs off, restart the Bluetooth service and rescan.
+  async 'fix-bluetooth'() {
+    needAdmin('reset Bluetooth');
+    const r = await psJson(`
+      $ErrorActionPreference = 'SilentlyContinue'
+      $notRadio = '^(BTH|BTHENUM|BTHLE|BTHLEDEVICE|BTHMODEM|BTHHFENUM|SWD|ROOT)\\\\'
+      $bad = @(Get-PnpDevice -PresentOnly | Where-Object { $_.FriendlyName -match 'Descriptor Request Failed' -or ($_.Class -eq 'Bluetooth' -and $_.InstanceId -notmatch $notRadio -and $_.Status -ne 'OK') })
+      $stale = @(Get-PnpDevice -Class Bluetooth | Where-Object { -not $_.Present -and $_.InstanceId -like 'USB\\*' })
+      $hubs = @{}
+      foreach ($d in $bad) {
+        $p = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_Parent).Data
+        if ($p) { $hubs[$p] = 1 }
+        pnputil /remove-device "$($d.InstanceId)" | Out-Null
+      }
+      foreach ($d in $stale) { pnputil /remove-device "$($d.InstanceId)" | Out-Null }
+      foreach ($h in $hubs.Keys) { pnputil /restart-device "$h" | Out-Null }
+      Restart-Service bthserv -Force
+      if ($hubs.Count) { Start-Sleep 8 }
+      pnputil /scan-devices | Out-Null
+      Start-Sleep 5
+      $ok = @(Get-PnpDevice -PresentOnly -Class Bluetooth | Where-Object { $_.InstanceId -notmatch $notRadio -and $_.Status -eq 'OK' })
+      [pscustomobject]@{ found = $bad.Count; stale = $stale.Count; hubs = $hubs.Count; ok = @($ok | ForEach-Object { $_.FriendlyName }) } | ConvertTo-Json -Compress`, 120_000);
+    const ok = list(r.ok);
+    if (!ok.length) return `Bluetooth isn't back yet${r.found ? ` (reset ${r.found} faulty device${r.found === 1 ? '' : 's'})` : ''}. Run this fix again, or restart the PC and run it again.`;
+    return r.found ? `Bluetooth is working again: ${ok[0]}.` : `No faulty Bluetooth device found. Restarted the Bluetooth service; ${ok[0]} is working.`;
+  },
+  // Stops Bluetooth or other USB devices dropping out when plugged in: turns off
+  // USB selective suspend for the current power plan (on AC power).
+  async 'usb-suspend-off'() {
+    needAdmin('change power settings');
+    const r = await ps(`powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0; if ($LASTEXITCODE) { exit $LASTEXITCODE }; powercfg /setactive SCHEME_CURRENT; exit $LASTEXITCODE`);
+    if (r.code) throw new Error((r.stdout + r.stderr).trim() || 'powercfg failed');
+    return 'USB selective suspend is off when plugged in. USB and Bluetooth devices stay powered.';
+  },
+  // Screen that turns itself back on: stop mice from waking the PC (optical
+  // jitter) and turn off wake timers. Keyboard and power button still wake it.
+  async 'fix-screen-wake'() {
+    needAdmin('change what can wake the PC');
+    const r = await psJson(`
+      $mice = @()
+      foreach ($n in @(powercfg /devicequery wake_armed)) {
+        if ($n -match 'mouse') { powercfg /devicedisablewake "$($n.Trim())" | Out-Null; $mice += $n.Trim() }
+      }
+      powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0
+      powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 0
+      powercfg /setactive SCHEME_CURRENT
+      $left = @(powercfg /devicequery wake_armed | Where-Object { $_ -and $_.Trim() -and $_.Trim() -ne 'NONE' } | ForEach-Object { $_.Trim() })
+      [pscustomobject]@{ mice = $mice; left = $left } | ConvertTo-Json -Compress`, 60_000);
+    const mice = list(r.mice), left = list(r.left);
+    return `Wake timers are off${mice.length ? ` and ${mice.length === 1 ? mice[0] : mice.length + ' mice'} can no longer wake the PC` : ''}. ` +
+      (left.length ? `Still allowed to wake it: ${left.join(', ')}.` : 'Only the power button can wake it now.');
+  },
+  // Clock wrong or drifting: re-register Windows Time, use reliable time
+  // servers and force a sync.
+  async 'fix-time'() {
+    needAdmin('fix the clock');
+    const r = await psJson(`
+      Stop-Service w32time -Force -ErrorAction SilentlyContinue
+      w32tm /unregister | Out-Null
+      Start-Sleep 2
+      w32tm /register | Out-Null
+      Start-Service w32time
+      w32tm /config /manualpeerlist:"time.windows.com,0x8 time.google.com,0x8 pool.ntp.org,0x8" /syncfromflags:manual /reliable:yes /update | Out-Null
+      Restart-Service w32time -Force
+      Start-Sleep 2
+      $sync = (w32tm /resync /force 2>&1) -join ' '
+      $synced = $LASTEXITCODE -eq 0
+      $status = (w32tm /query /status 2>&1) -join "\`n"
+      $src = if ($status -match 'Source:\\s*(.+)') { $Matches[1].Trim() } else { '' }
+      [pscustomobject]@{ synced = $synced; sync = $sync; source = $src; now = (Get-Date).ToString('f') } | ConvertTo-Json -Compress`, 120_000);
+    if (!r.synced) throw new Error(`Windows Time was reset but could not sync (${String(r.sync).trim().slice(0, 160)}). Check your internet connection and try again.`);
+    return `The clock is synced${r.source ? ` with ${r.source}` : ''}. It is now ${r.now}.`;
+  },
+  // Turns the display off (any key or mouse move turns it back on).
+  async 'screen-off'() {
+    await ps(`Start-Sleep -Milliseconds 1500; (Add-Type '[DllImport("user32.dll")]public static extern int SendMessage(int hWnd,int hMsg,int wParam,int lParam);' -Name ScreenOff -Namespace Vela -PassThru)::SendMessage(-1, 0x0112, 0xF170, 2) | Out-Null`, { timeout: 15_000 });
+    return 'Screen turned off.';
+  },
   async 'restart-explorer'() {
     await run('taskkill.exe', ['/f', '/im', 'explorer.exe'], { timeout: 15_000 });
     await new Promise((r) => setTimeout(r, 1500));
@@ -631,11 +722,11 @@ async function overview() {
   const loadPct = mem.load;
   const hogs = groups.filter((g) => g.canEnd).slice(0, 3);
   const hogText = hogs.map((g) => `${g.title || g.name} (${fmt(g.ws)})`).join(', ');
-  if (loadPct >= 85) add('bad', `Memory is ${loadPct}% full`, `Windows is swapping to disk, which makes everything slow. Biggest apps now: ${hogText}.`, 'memory', 25);
-  else if (loadPct >= 70) add('warn', `Memory is ${loadPct}% used`, `Close apps you are not using. Biggest now: ${hogText}.`, 'memory', 12);
-  else add('good', `Memory is ${loadPct}% used`, 'Plenty of room for your apps.', 'memory', 0);
+  if (loadPct >= 85) add('bad', `Memory is ${loadPct}% full`, `Windows is swapping to disk, which makes everything slow. Biggest apps now: ${hogText}.`, 'running', 25);
+  else if (loadPct >= 70) add('warn', `Memory is ${loadPct}% used`, `Close apps you are not using. Biggest now: ${hogText}.`, 'running', 12);
+  else add('good', `Memory is ${loadPct}% used`, 'Plenty of room for your apps.', 'running', 0);
 
-  if (mem.commit / mem.commitLimit > 0.85) add('bad', 'Virtual memory is almost exhausted', `${fmt(mem.commit)} of ${fmt(mem.commitLimit)} committed. Apps may crash or freeze. Close some apps or restart.`, 'memory', 15);
+  if (mem.commit / mem.commitLimit > 0.85) add('bad', 'Virtual memory is almost exhausted', `${fmt(mem.commit)} of ${fmt(mem.commitLimit)} committed. Apps may crash or freeze. Close some apps or restart.`, 'running', 15);
 
   if (mem.total <= 8.6 * GB) add(loadPct >= 70 ? 'warn' : 'info', `${Math.round(mem.total / GB)} GB of RAM`,
     'This is tight for Chrome plus developer tools. Upgrading to 16 GB is the single biggest change for smoothness if your laptop allows it.', null, loadPct >= 70 ? 5 : 0);
@@ -654,10 +745,10 @@ async function overview() {
   const enabledStartup = startup.filter((s) => s.enabled);
   const heavyStartup = enabledStartup.filter((s) => s.impact === 'high' || s.impact === 'medium');
   if (enabledStartup.length > 6 || heavyStartup.length) add(heavyStartup.length ? 'warn' : 'info', `${enabledStartup.length} apps start with Windows`,
-    heavyStartup.length ? `${heavyStartup.map((s) => s.title).slice(0, 4).join(', ')} use a lot of memory. Turn off the ones you don't need at sign-in.` : 'Turn off the ones you do not need at sign-in.', 'startup', heavyStartup.length * 4);
+    heavyStartup.length ? `${heavyStartup.map((s) => s.title).slice(0, 4).join(', ')} use a lot of memory. Turn off the ones you don't need at sign-in.` : 'Turn off the ones you do not need at sign-in.', 'booster/startup', heavyStartup.length * 4);
 
   const recTweaks = tw.filter((t) => t.recommended && !t.on && t.available && !t.locked);
-  if (recTweaks.length) add('info', `${recTweaks.length} recommended setting${recTweaks.length === 1 ? '' : 's'} not applied`, recTweaks.map((t) => t.name).join(' · '), 'performance', recTweaks.length * 2);
+  if (recTweaks.length) add('info', `${recTweaks.length} recommended setting${recTweaks.length === 1 ? '' : 's'} not applied`, recTweaks.map((t) => t.name).join(' · '), 'booster/settings', recTweaks.length * 2);
 
   const score = Math.max(5, 100 - advice.reduce((a, b) => a + (b.weight || 0), 0));
   const order = { bad: 0, warn: 1, info: 2, good: 3 };
@@ -712,7 +803,8 @@ async function log(route, body) {
   await fs.appendFile(path.join(DATA_DIR, 'actions.log'), line).catch(() => {});
 }
 
-const READ_ONLY_POSTS = new Set(['POST /api/reveal', 'POST /api/open']);
+const UI_TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml' };
+const READ_ONLY_POSTS =new Set(['POST /api/reveal', 'POST /api/open']);
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -722,8 +814,15 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${host}`);
 
     if (url.pathname === '/' && req.method === 'GET') {
-      if (url.searchParams.get('t') !== TOKEN) return send(res, 403, 'Open Storage Cleaner from its tray icon or the link printed in the terminal.', 'text/plain');
+      if (url.searchParams.get('t') !== TOKEN) return send(res, 403, 'Open Vela from its tray icon or the link printed in the terminal.', 'text/plain');
       return send(res, 200, await fs.readFile(path.join(HERE, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+    }
+    // Interface files (scripts, styles, icons). They hold no data, so no token.
+    const asset = /^\/ui\/([a-z0-9-]+(?:\/[a-z0-9-]+)*)\.(js|css|svg)$/.exec(url.pathname);
+    if (asset && req.method === 'GET') {
+      const file = path.join(HERE, 'ui', ...asset[1].split('/')) + '.' + asset[2];
+      if (!existsSync(file)) return send(res, 404, 'not found', 'text/plain');
+      return send(res, 200, await fs.readFile(file, 'utf8'), UI_TYPES[asset[2]]);
     }
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (req.headers['x-token'] !== TOKEN) return send(res, 403, { error: 'bad token' });
@@ -813,7 +912,7 @@ detectMedia().catch(() => {});
 server.listen(PORT, '127.0.0.1', () => {
   PORT = server.address().port;
   const link = `http://127.0.0.1:${PORT}/?t=${TOKEN}`;
-  console.log(`\n  Storage Cleaner for Windows is running${IS_ADMIN ? ' as administrator' : ''}.\n  Open: ${link}\n  Press Ctrl+C to stop.\n`);
+  console.log(`\n  Vela for Windows is running${IS_ADMIN ? ' as administrator' : ''}.\n  Open: ${link}\n  Press Ctrl+C to stop.\n`);
   console.log(`READY ${PORT}`);
   if (!ENV.NO_OPEN) run('rundll32.exe', ['url.dll,FileProtocolHandler', link]);
 });

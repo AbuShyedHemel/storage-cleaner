@@ -9,7 +9,7 @@ Storage Cleaner lives in your menu bar, shows your free disk space at a glance, 
 
 Everything runs locally on your Mac. There is no account, telemetry, or network service, and nothing is deleted without your confirmation.
 
-> **On Windows?** There is a Windows 10/11 edition in [`windows/`](windows/README.md): a tray app with a RAM cleaner, storage cleaner, startup-app manager and performance settings. See the [Windows README](windows/README.md).
+> **On Windows?** The Windows 10/11 edition is **Vela**, a device helper in [`windows/`](windows/README.md): storage cleaner, booster, running apps and quick fixes, with more tools on the way. See the [Windows README](windows/README.md).
 
 ![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey)
 ![Swift](https://img.shields.io/badge/Swift-AppKit-orange)

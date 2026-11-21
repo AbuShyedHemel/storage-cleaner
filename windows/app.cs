@@ -1,12 +1,12 @@
-// Storage Cleaner for Windows: the app window.
+// Vela for Windows: the app window.
 //
 // A small native window (WinForms + WebView2) that shows the local interface,
-// so Storage Cleaner has its own name and icon on the taskbar instead of
+// so Vela has its own name and icon on the taskbar instead of
 // looking like an Edge window. build-window.ps1 compiles it with the in-box
 // C# compiler against Microsoft's WebView2 SDK.
 //
-//   StorageCleaner.exe <url> <user-data-folder>
-//   StorageCleaner.exe            (e.g. pinned to the taskbar: reads session.json,
+//   Vela.exe <url> <user-data-folder>
+//   Vela.exe            (e.g. pinned to the taskbar: reads session.json,
 //                                  or starts the tray app if it isn't running)
 
 using System;
@@ -31,19 +31,19 @@ static class App
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
 
-    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Storage Cleaner");
+    static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vela");
 
     [STAThread]
     static int Main(string[] args)
     {
-        SetCurrentProcessExplicitAppUserModelID("StorageCleaner.Windows");
+        SetCurrentProcessExplicitAppUserModelID("Vela.Windows");
 
         // One window at a time: a second launch brings the first one forward.
         bool created;
-        var mutex = new Mutex(true, @"Local\StorageCleanerWindow", out created);
+        var mutex = new Mutex(true, @"Local\VelaWindow", out created);
         if (!created)
         {
-            IntPtr h = FindWindow(null, "Storage Cleaner");
+            IntPtr h = FindWindow(null, "Vela");
             if (h != IntPtr.Zero) { if (IsIconic(h)) ShowWindow(h, 9 /* SW_RESTORE */); SetForegroundWindow(h); }
             return 0;
         }
@@ -72,16 +72,16 @@ static class App
                     }
                     catch
                     {
-                        MessageBox.Show("Storage Cleaner is running as administrator but has stopped responding.\n\n" +
-                            "Right-click the Storage Cleaner icon by the clock and choose Quit, then open Storage Cleaner again.",
-                            "Storage Cleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show("Vela is running as administrator but has stopped responding.\n\n" +
+                            "Right-click the Vela icon by the clock and choose Quit, then open Vela again.",
+                            "Vela", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return 1;
                     }
                 }
                 tray = FindTray(session);
                 if (tray == null)
                 {
-                    MessageBox.Show("Storage Cleaner could not find its program folder. Run windows\\install.ps1 again.", "Storage Cleaner", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Vela could not find its program folder. Run windows\\install.ps1 again.", "Vela", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return 1;
                 }
             }
@@ -101,8 +101,8 @@ static class App
         Application.ThreadException += (s, e) =>
         {
             Log("error: " + e.Exception);
-            MessageBox.Show("Storage Cleaner hit a problem:\n\n" + e.Exception.Message + "\n\nDetails are in " + Path.Combine(Data, "window.log"),
-                "Storage Cleaner", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("Vela hit a problem:\n\n" + e.Exception.Message + "\n\nDetails are in " + Path.Combine(Data, "window.log"),
+                "Vela", MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
         Log("open " + (url != null ? "with running server" : "and start tray " + tray) + (session0 != null ? " (session pid " + session0.Pid + ", alive " + session0.Alive + ")" : ""));
         Application.Run(new MainForm(url, profile, tray));
@@ -191,7 +191,7 @@ class MainForm : Form
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-    const string StateKey = @"Software\Storage Cleaner\Window";
+    const string StateKey = @"Software\Vela\Window";
     readonly WebView2 web = new WebView2();
     readonly string profile, tray;
     string url, origin;
@@ -202,7 +202,7 @@ class MainForm : Form
         this.profile = profile;
         this.tray = tray;
 
-        Text = "Storage Cleaner";
+        Text = "Vela";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         MinimumSize = new Size(720, 520);
         StartPosition = FormStartPosition.Manual;
@@ -233,7 +233,7 @@ class MainForm : Form
     // Starts the tray app (which starts the server) and waits until it answers.
     async System.Threading.Tasks.Task<string> StartAndWait()
     {
-        ShowMessage("Starting Storage Cleaner…");
+        ShowMessage("Starting Vela…");
         int pid = App.StartTray(tray, false).Id;
         var until = DateTime.Now.AddSeconds(120);
         while (DateTime.Now < until)
@@ -281,7 +281,7 @@ class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("The window could not start WebView2:\n\n" + ex.Message, "Storage Cleaner", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("The window could not start WebView2:\n\n" + ex.Message, "Vela", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;
         }
@@ -299,12 +299,12 @@ class MainForm : Form
             OpenExternal(e.Uri);
         };
         core.NewWindowRequested += (s, e) => { e.Handled = true; OpenExternal(e.Uri); };
-        core.DocumentTitleChanged += (s, e) => { Text = "Storage Cleaner"; };
+        core.DocumentTitleChanged += (s, e) => { Text = "Vela"; };
         core.ProcessFailed += (s, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Close(); else web.Reload(); };
         if (url == null)
         {
             url = await StartAndWait();
-            if (url == null) { ShowMessage("Storage Cleaner did not start. Open the log folder from the tray icon, or reinstall."); return; }
+            if (url == null) { ShowMessage("Vela did not start. Open the log folder from the tray icon, or reinstall."); return; }
         }
         var u = new Uri(url);
         origin = u.Scheme + "://" + u.Authority;

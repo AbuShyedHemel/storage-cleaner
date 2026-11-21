@@ -1,4 +1,4 @@
-// Storage Cleaner for Windows: native helper.
+// Vela for Windows: native helper.
 //
 // server.mjs compiles this file once with the C# compiler that ships with
 // Windows (.NET Framework 4, csc.exe) and calls it for anything Node cannot do
@@ -800,11 +800,11 @@ static class Helper
         }
         catch (UnauthorizedAccessException)
         {
-            throw new Exception("This item is installed for all users. Restart Storage Cleaner as administrator to change it.");
+            throw new Exception("This item is installed for all users. Restart Vela as administrator to change it.");
         }
         catch (System.Security.SecurityException)
         {
-            throw new Exception("This item is installed for all users. Restart Storage Cleaner as administrator to change it.");
+            throw new Exception("This item is installed for all users. Restart Vela as administrator to change it.");
         }
     }
 
@@ -928,7 +928,7 @@ static class Helper
                 RegSet(SenseKey, "01", on ? 1 : 0);
                 break;
             case "hibernate":
-                if (!IsAdmin()) throw new Exception("Restart Storage Cleaner as administrator to change hibernation.");
+                if (!IsAdmin()) throw new Exception("Restart Vela as administrator to change hibernation.");
                 var psi = new ProcessStartInfo("powercfg.exe", on ? "/hibernate off" : "/hibernate on")
                     { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
                 using (var p = Process.Start(psi))

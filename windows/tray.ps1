@@ -1,4 +1,4 @@
-# Storage Cleaner for Windows: system tray app.
+# Vela for Windows: system tray app.
 #
 # Shows live memory use as a tray icon, starts the local server (server.mjs)
 # on a random port with a random token, and opens the interface in its own
@@ -17,16 +17,19 @@ Add-Type -Namespace SC -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
 [DllImport("shell32.dll", SetLastError = true)] public static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
 '@
-[SC.Native]::SetCurrentProcessExplicitAppUserModelID('StorageCleaner.Windows')
+[SC.Native]::SetCurrentProcessExplicitAppUserModelID('Vela.Windows')
 
 $Here = $PSScriptRoot
-$Data = Join-Path $env:LOCALAPPDATA 'Storage Cleaner'
+$Data = Join-Path $env:LOCALAPPDATA 'Vela'
 $AppProfile = Join-Path $Data 'window'    # Edge fallback window profile
 $WebProfile = Join-Path $Data 'webview'   # native window (WebView2) profile
-$AppExe = Join-Path $Data 'app\StorageCleaner.exe'
+$AppExe = Join-Path $Data 'app\Vela.exe'
 $SessionFile = Join-Path $Data 'session.json'
 $ServerLog = Join-Path $Data 'server.log'
-$StartupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Storage Cleaner.lnk'
+$StartupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Vela.lnk'
+# Vela used to be called Storage Cleaner: keep its settings and logs.
+$OldData = Join-Path $env:LOCALAPPDATA 'Storage Cleaner'
+if (-not (Test-Path $Data) -and (Test-Path $OldData)) { try { Rename-Item $OldData 'Vela' -ErrorAction Stop } catch { } }
 New-Item -ItemType Directory -Force $Data | Out-Null
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
@@ -49,7 +52,7 @@ function Open-Window([string]$url) {
 }
 
 # ---- single instance: a second launch just opens the window ----
-$mutex = New-Object System.Threading.Mutex($false, 'Local\StorageCleanerTray')
+$mutex = New-Object System.Threading.Mutex($false, 'Local\VelaTray')
 $owned = $false
 # Already running: open its window right away. Only a hand-over to an elevated
 # copy waits for the old instance to quit first.
@@ -73,7 +76,7 @@ function Find-Node {
 
 $Node = Find-Node
 if (-not $Node) {
-  [System.Windows.Forms.MessageBox]::Show("Node.js was not found.`n`nInstall it from https://nodejs.org (LTS) or with:  winget install OpenJS.NodeJS.LTS`nthen open Storage Cleaner again.", 'Storage Cleaner', 'OK', 'Warning') | Out-Null
+  [System.Windows.Forms.MessageBox]::Show("Node.js was not found.`n`nInstall it from https://nodejs.org (LTS) or with:  winget install OpenJS.NodeJS.LTS`nthen open Vela again.", 'Vela', 'OK', 'Warning') | Out-Null
   exit 1
 }
 
@@ -115,7 +118,7 @@ function Set-Icon([string]$text, $color, [string]$tip) {
   if ($tip.Length -gt 63) { $tip = $tip.Substring(0, 63) }
   $tray.Text = $tip
 }
-Set-Icon '...' $Grey 'Storage Cleaner: starting...'
+Set-Icon '...' $Grey 'Vela: starting...'
 $tray.Visible = $true
 
 # ---- server ----
@@ -219,7 +222,7 @@ function Set-StartWithWindows([bool]$on) {
     $lnk.WindowStyle = 7
     $ico = Join-Path $Data 'app.ico'
     if (Test-Path $ico) { $lnk.IconLocation = $ico }
-    $lnk.Description = 'Storage Cleaner: memory and storage cleaner for Windows'
+    $lnk.Description = 'Vela: your Windows device helper'
     $lnk.Save()
   } elseif (Test-Path $StartupLink) {
     Remove-Item $StartupLink -Force
@@ -228,7 +231,7 @@ function Set-StartWithWindows([bool]$on) {
 
 # ---- menu ----
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$miOpen = $menu.Items.Add('Open Storage Cleaner')
+$miOpen = $menu.Items.Add('Open Vela')
 $miOpen.Font = New-Object System.Drawing.Font($miOpen.Font, [System.Drawing.FontStyle]::Bold)
 $miOpen.add_Click({ Open-Window $script:url })
 $miFree = $menu.Items.Add('Free up memory')
@@ -236,7 +239,7 @@ $miFree.add_Click({
   try {
     $r = Api 'memory/optimize' @{ deep = $true }
     $tray.ShowBalloonTip(4000, 'Memory freed', "Freed $(Format-Size $r.freed). Memory is now $($r.mem.load)% used.", 'Info')
-  } catch { $tray.ShowBalloonTip(4000, 'Storage Cleaner', $_.Exception.Message, 'Warning') }
+  } catch { $tray.ShowBalloonTip(4000, 'Vela', $_.Exception.Message, 'Warning') }
 })
 $null = $menu.Items.Add('-')
 if (-not $IsAdmin) {
@@ -269,13 +272,13 @@ function Update-Status {
       Start-Server
       if (Wait-Server) { $script:lastText = ''; return }
     }
-    if ($script:lastText -ne '!') { Set-Icon '!' $Red 'Storage Cleaner: server stopped (right-click > Restart server)'; $script:lastText = '!' }
+    if ($script:lastText -ne '!') { Set-Icon '!' $Red 'Vela: server stopped (right-click > Restart server)'; $script:lastText = '!' }
     return
   }
   $total = [double]$info.TotalPhysicalMemory
   $load = [int][Math]::Round((1 - $info.AvailablePhysicalMemory / $total) * 100)
   $sys = New-Object System.IO.DriveInfo ($env:SystemDrive)
-  $tip = "Storage Cleaner$(if ($IsAdmin) { ' (admin)' })`nMemory $load% used - $($env:SystemDrive) $(Format-Size $sys.AvailableFreeSpace) free"
+  $tip = "Vela$(if ($IsAdmin) { ' (admin)' })`nMemory $load% used - $($env:SystemDrive) $(Format-Size $sys.AvailableFreeSpace) free"
   $text = "$load"
   if ($text -ne $script:lastText) {
     $color = if ($load -ge 85) { $Red } elseif ($load -ge 70) { $Amber } else { $Blue }
@@ -292,17 +295,23 @@ Start-Server
 # Build (or check) the native window while the server starts. The first run
 # downloads the WebView2 SDK; if that fails the Edge window is used instead.
 try { $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Here 'build-window.ps1') 2>&1 } catch { }
+# Replace Storage Cleaner's old shortcuts (they point at the old window).
+$oldLinks = @('Programs', 'Desktop', 'Startup') | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'Storage Cleaner.lnk' }
+if ($oldLinks | Where-Object { Test-Path $_ }) {
+  try { $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Here 'install.ps1') -Migrate 2>&1 } catch { }
+  $miBoot.Checked = Test-Path $StartupLink
+}
 if (-not (Wait-Server)) {
   $msg = (Get-Content $ServerLog -Tail 15 -ErrorAction SilentlyContinue) -join "`n"
-  Set-Icon '!' $Red 'Storage Cleaner: could not start'
-  [System.Windows.Forms.MessageBox]::Show("The Storage Cleaner server did not start.`n`n$msg", 'Storage Cleaner', 'OK', 'Error') | Out-Null
+  Set-Icon '!' $Red 'Vela: could not start'
+  [System.Windows.Forms.MessageBox]::Show("The Vela server did not start.`n`n$msg", 'Vela', 'OK', 'Error') | Out-Null
   Quit-App
   exit 1
 }
 Update-Status
 $timer.Start()
 if ($Open) { Open-Window $script:url }
-elseif (-not $Background) { $tray.ShowBalloonTip(3000, 'Storage Cleaner', 'Running in the tray. Click the icon to open it.', 'Info') }
+elseif (-not $Background) { $tray.ShowBalloonTip(3000, 'Vela', 'Running in the tray. Click the icon to open it.', 'Info') }
 
 [System.Windows.Forms.Application]::Run()
 Stop-Server

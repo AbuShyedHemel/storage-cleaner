@@ -1,9 +1,9 @@
-# Storage Cleaner for Windows: builds the native app window (app.cs).
+# Vela for Windows: builds the native app window (app.cs).
 #
 # Downloads Microsoft's WebView2 SDK from nuget.org once (checksum pinned,
 # signatures checked), keeps only the three DLLs it needs, and compiles
 # app.cs with the C# compiler that ships with Windows. Also creates the app
-# icon. Prints the path of StorageCleaner.exe; does nothing if it is current.
+# icon. Prints the path of Vela.exe; does nothing if it is current.
 #
 #   powershell -ExecutionPolicy Bypass -File build-window.ps1
 
@@ -12,11 +12,11 @@ $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Drawing, System.IO.Compression.FileSystem
 
 $Here = $PSScriptRoot
-$Data = Join-Path $env:LOCALAPPDATA 'Storage Cleaner'
+$Data = Join-Path $env:LOCALAPPDATA 'Vela'
 $Bin = Join-Path $Data 'app'
 $Cache = Join-Path $Data 'cache'
 $Ico = Join-Path $Data 'app.ico'
-$Exe = Join-Path $Bin 'StorageCleaner.exe'
+$Exe = Join-Path $Bin 'Vela.exe'
 
 $WebView2Version = '1.0.3912.50'
 $WebView2Sha256 = '8DD696301D8E5AD8389F26B636329BBF35754B793974E82168B1F6DDA234EB07'
@@ -30,22 +30,35 @@ function New-AppIcon([string]$out) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.SmoothingMode = 'AntiAlias'
   $rect = New-Object System.Drawing.Rectangle 8, 8, ($s - 16), ($s - 16)
-  $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, ([System.Drawing.Color]::FromArgb(10, 132, 255)), ([System.Drawing.Color]::FromArgb(94, 92, 230)), 45
+  # Vela: a blue-to-violet tile with a white sailboat and a spark (the AI).
+  # The same drawing is in ui/vela.svg.
+  $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $rect, ([System.Drawing.Color]::FromArgb(0, 120, 212)), ([System.Drawing.Color]::FromArgb(136, 84, 255)), 45
   $p = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $r = 56
+  $r = 60
   $p.AddArc(8, 8, $r, $r, 180, 90); $p.AddArc($s - 8 - $r, 8, $r, $r, 270, 90)
   $p.AddArc($s - 8 - $r, $s - 8 - $r, $r, $r, 0, 90); $p.AddArc(8, $s - 8 - $r, $r, $r, 90, 90); $p.CloseFigure()
   $g.FillPath($brush, $p)
-  function Star($cx, $cy, $R, $rr) {
-    $pts = for ($i = 0; $i -lt 8; $i++) {
-      $a = [Math]::PI / 4 * $i - [Math]::PI / 2
-      $len = if ($i % 2 -eq 0) { $R } else { $rr }
-      New-Object System.Drawing.PointF ($cx + $len * [Math]::Cos($a)), ($cy + $len * [Math]::Sin($a))
-    }
-    $g.FillPolygon([System.Drawing.Brushes]::White, [System.Drawing.PointF[]]$pts)
+  $white = [System.Drawing.Brushes]::White
+  $soft = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(205, 255, 255, 255))
+  function Pt($x, $y) { New-Object System.Drawing.PointF $x, $y }
+  $main = New-Object System.Drawing.Drawing2D.GraphicsPath   # main sail
+  $main.AddLine((Pt 134 46), (Pt 134 178)); $main.AddLine((Pt 134 178), (Pt 204 178))
+  $main.AddBezier((Pt 204 178), (Pt 196 124), (Pt 172 80), (Pt 134 46)); $main.CloseFigure()
+  $g.FillPath($white, $main)
+  $jib = New-Object System.Drawing.Drawing2D.GraphicsPath    # jib
+  $jib.AddLine((Pt 120 74), (Pt 120 178)); $jib.AddLine((Pt 120 178), (Pt 58 178))
+  $jib.AddBezier((Pt 58 178), (Pt 74 136), (Pt 94 102), (Pt 120 74)); $jib.CloseFigure()
+  $g.FillPath($soft, $jib)
+  $hull = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $hull.AddLine((Pt 50 192), (Pt 206 192)); $hull.AddBezier((Pt 206 192), (Pt 198 206), (Pt 186 212), (Pt 170 212))
+  $hull.AddLine((Pt 170 212), (Pt 86 212)); $hull.AddBezier((Pt 86 212), (Pt 70 212), (Pt 58 206), (Pt 50 192)); $hull.CloseFigure()
+  $g.FillPath($white, $hull)
+  $pts = for ($i = 0; $i -lt 8; $i++) {                      # spark
+    $a = [Math]::PI / 4 * $i - [Math]::PI / 2
+    $len = if ($i % 2 -eq 0) { 24 } else { 6 }
+    Pt (194 + $len * [Math]::Cos($a)) (62 + $len * [Math]::Sin($a))
   }
-  Star 112 120 78 20
-  Star 186 186 34 9
+  $g.FillPolygon($white, [System.Drawing.PointF[]]$pts)
   $g.Dispose()
   # Store 256, 48, 32 and 16 px images so Explorer and the taskbar have sharp sizes.
   $images = foreach ($size in 256, 48, 32, 16) {
@@ -72,7 +85,7 @@ function New-AppIcon([string]$out) {
   $w.Close()
 }
 
-$IconVersion = '2'
+$IconVersion = '3'
 $IconStamp = Join-Path $Data 'app.ico.v'
 if (-not (Test-Path $Ico) -or (Get-Content $IconStamp -ErrorAction SilentlyContinue) -ne $IconVersion) {
   New-AppIcon $Ico
@@ -129,13 +142,15 @@ foreach ($dll in $wanted.Values) {
 $csc = @("$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe", "$env:SystemRoot\Microsoft.NET\Framework\v4.0.30319\csc.exe") |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $csc) { throw 'The .NET Framework 4 C# compiler (csc.exe) was not found.' }
-$tmp = Join-Path $Bin 'StorageCleaner.new.exe'
+$tmp = Join-Path $Bin 'Vela.new.exe'
 $out = & $csc -nologo -optimize -target:winexe "-out:$tmp" "-win32icon:$Ico" `
   "-r:$(Join-Path $Bin 'Microsoft.Web.WebView2.Core.dll')" "-r:$(Join-Path $Bin 'Microsoft.Web.WebView2.WinForms.dll')" `
   -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.Web.Extensions.dll $src 2>&1
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmp)) { throw "Could not build the app window:`n$($out -join "`n")" }
 try { Move-Item $tmp $Exe -Force } catch { Remove-Item $tmp -Force; throw 'The app window is open; close it and try again.' }
 Set-Content $StampFile $stamp
+# The window was called StorageCleaner.exe before the app became Vela.
+Remove-Item (Join-Path $Bin 'StorageCleaner.exe') -Force -ErrorAction SilentlyContinue
 # Lets the window start the tray app when it is opened from a shortcut or the taskbar.
 Set-Content (Join-Path $Bin 'tray.txt') (Join-Path $Here 'tray.ps1')
 $Exe

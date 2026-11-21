@@ -1,16 +1,19 @@
-# Storage Cleaner for Windows
+# Vela for Windows
 
-**Free up memory, clean storage and make Windows 10/11 run smoother, from a tray app that shows your RAM use at a glance.**
+**Your Windows device helper: clean storage, boost performance, see what is running and fix common problems, from one app that lives in the tray.**
 
-The Windows edition lives in the system tray. Its icon shows how full your memory is (blue, amber at 70%, red at 85%) and opens a Windows 11–style window with five pages:
+Vela (formerly Storage Cleaner) opens on a **Home** screen with a health score, every tool as a tile, and recommendations. The tray icon shows how full your memory is (blue, amber at 70%, red at 85%).
 
-| Page | What it does |
+| Tool | What it does |
 | --- | --- |
-| **Overview** | A health score with plain-language recommendations, live CPU and RAM, drive space, and a one-click **Boost**. |
-| **Memory** | What is using your RAM, grouped by app (all 21 Chrome processes count as one). **Free up memory** trims every app's working set, and as administrator also clears the standby cache. End any app that is not part of Windows. |
-| **Storage** | Clean up temp files, update caches, browser and app caches, and developer caches; find `node_modules` and build output in your projects; list large files; explore folders by size. |
-| **Startup apps** | Every app that starts at sign-in (registry, Startup folder and Store apps), with how much memory each is using right now. Turn them off with one switch. |
-| **Performance** | Reversible Windows settings (power mode, animations, transparency, background apps, tips, Storage Sense, hibernation), quick fixes, and shortcuts to the Windows settings that matter. |
+| **Storage Cleaner** | Clean up temp files, update caches, browser and app caches, and developer caches; find `node_modules` and build output in your projects; list large files; explore folders by size. |
+| **Booster** | One-click **Boost** (free memory and temp files), every app that starts at sign-in with one switch each, and reversible Windows performance settings. |
+| **Running Apps** | What is using your RAM, grouped by app (all 21 Chrome processes count as one). **Free up memory** trims every app's working set, and as administrator also clears the standby cache. End any app that is not part of Windows. |
+| **Fixers** | One-click fixes: Bluetooth that dropped out (“Unknown USB Device”), Bluetooth or USB that keeps disconnecting, a screen that turns itself back on, a wrong clock, a frozen taskbar or File Explorer, and a slow system drive. Plus shortcuts to the Windows settings that matter. Most fixes need administrator. |
+| **Controller** | **Turn off the screen** now (any key turns it back on). Sound, display, Wi-Fi and power controls are coming. |
+| **App Opener**, **App Uninstaller**, **AI Assistant** | Coming soon. Each page shows what it will do. |
+
+Press **Ctrl+K** (or **/**) anywhere to search every tool and action.
 
 Everything runs locally. There is no account, telemetry or network service, and nothing is deleted or changed without your confirmation.
 
@@ -30,9 +33,11 @@ cd storage-cleaner\windows
 powershell -ExecutionPolicy Bypass -File install.ps1 -Desktop
 ```
 
-`install.ps1` adds **Storage Cleaner** to the Start menu with the keyboard shortcut **Ctrl+Alt+M** (and the desktop with `-Desktop`, and sign-in with `-StartWithWindows`). It doesn't copy anything, so keep the folder where it is.
+`install.ps1` adds **Vela** to the Start menu with the keyboard shortcut **Ctrl+Alt+M** (and the desktop with `-Desktop`, and sign-in with `-StartWithWindows`). It doesn't copy anything, so keep the folder where it is.
 
-Or skip installing and double-click **`Storage Cleaner.cmd`**.
+Or skip installing and double-click **`Vela.cmd`**.
+
+**Upgrading from Storage Cleaner?** Run `install.ps1` again (or just open the app). Your logs and settings move to `%LOCALAPPDATA%\Vela`, and the old *Storage Cleaner* shortcuts are replaced with *Vela* ones.
 
 **Run in a browser instead** (no tray icon):
 
@@ -45,7 +50,7 @@ node windows\server.mjs
 ## Using it
 
 1. Click the tray icon (it may be in the **^** overflow; drag it onto the taskbar to keep it visible).
-2. Start on **Overview** and work through the recommendations, or press **Boost now**.
+2. Start on **Home** and work through the recommendations, or press **Boost now**.
 3. Right-click the tray icon for **Free up memory**, **Restart as administrator**, **Start with Windows**, the log folder and **Quit**.
 
 ### Administrator mode
@@ -62,14 +67,14 @@ Most features work as a normal user. Run as administrator (button in the window,
 
 ## What each feature really does
 
-### Memory
+### Running Apps (memory)
 
 - **Free up memory** calls `EmptyWorkingSet` on every process it can open. Apps hand back pages they aren't using right now; Windows pages them back in if they are needed again. That gives instant headroom when you are about to open something heavy. It is not a permanent fix: if an app genuinely needs the memory it will take it back.
 - **Clear standby cache** (administrator) flushes the modified list and purges the standby list, the same as Sysinternals RAMMap's *Empty Standby List*.
 - **Cached memory isn't wasted.** Windows gives it to apps instantly. Real slowdowns come from memory *in use* and from *committed* memory nearing the limit, which the Memory page shows. Closing heavy apps, tabs and startup apps helps far more than any cleaner.
-- **End** is offered only for apps in your session. Windows components, services, and Storage Cleaner itself can't be ended from here.
+- **End** is offered only for apps in your session. Windows components, services, and Vela itself can't be ended from here.
 
-### Storage
+### Storage Cleaner
 
 | Group | Items |
 | --- | --- |
@@ -85,7 +90,7 @@ Most features work as a normal user. Run as administrator (button in the window,
 
 **Large files** and **Explore folders** skip online-only OneDrive files, because they take no space on disk.
 
-### Performance settings
+### Booster: performance settings
 
 | Setting | How it is applied | Undo |
 | --- | --- | --- |
@@ -108,7 +113,7 @@ Startup apps are switched with the same `StartupApproved` flags Task Manager use
 - **Recycle Bin, not delete,** for files removed from Large files and Explore. Your home folder, its standard folders (Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive), all of `AppData` (where Docker and WSL disks live) and credential folders (`.ssh`, `.aws`, `.kube`, …) can't be removed from here.
 - **App-aware.** Browser and app caches are refused while the app is running.
 - **Local only.** The server binds to `127.0.0.1`, rejects any other `Host` header and requires a random per-launch token.
-- **Audit log.** Every action is written with a timestamp to `%LOCALAPPDATA%\Storage Cleaner\actions.log`.
+- **Audit log.** Every action is written with a timestamp to `%LOCALAPPDATA%\Vela\actions.log`.
 
 ---
 
@@ -117,7 +122,7 @@ Startup apps are switched with the same `StartupApproved` flags Task Manager use
 ```
  tray.ps1 (system tray, live RAM icon)
    ├─ starts  node server.mjs  on 127.0.0.1:<random port> with a random token
-   └─ opens   StorageCleaner.exe  (app.cs: native window with WebView2, own taskbar name and icon)
+   └─ opens   Vela.exe  (app.cs: native window with WebView2, own taskbar name and icon)
                  falls back to an Edge app window if the window can't be built
 
  server.mjs  routes, catalog of cleanable items, health checks
@@ -130,14 +135,14 @@ Startup apps are switched with the same `StartupApproved` flags Task Manager use
 | --- | --- |
 | `server.mjs` | Local HTTP server: scans, cleanup, memory, startup apps, settings, security |
 | `helper.cs` | Native helper for everything Node can't do quickly on Windows |
-| `index.html` | Single-page Windows 11–style interface, no build step |
+| `index.html`, `ui/` | Windows 11–style interface, no build step: `ui/core.js` (helpers, navigation, Ctrl+K palette), one file per tool in `ui/pages/`, `ui/app.css`, `ui/vela.svg` (logo) |
 | `app.cs` | The app window: WinForms + WebView2, dark title bar, remembers its size and position, opens outside links in your browser |
-| `build-window.ps1` | Downloads Microsoft's WebView2 SDK once from nuget.org (checksum pinned, Microsoft signatures checked), builds `StorageCleaner.exe` and the icon |
+| `build-window.ps1` | Downloads Microsoft's WebView2 SDK once from nuget.org (checksum pinned, Microsoft signatures checked), builds `Vela.exe` and the icon |
 | `tray.ps1` | Tray icon, server lifecycle, app window, Run as administrator |
 | `install.ps1` | Builds the window; Start menu / desktop / sign-in shortcuts; `-Uninstall` |
-| `Storage Cleaner.cmd` | Double-click launcher |
+| `Vela.cmd` | Double-click launcher |
 
-Data lives in `%LOCALAPPDATA%\Storage Cleaner` (`actions.log`, `server.log`, the compiled helper, the app window in `app\`, its WebView2 profile, the SDK download cache).
+Data lives in `%LOCALAPPDATA%\Vela` (`actions.log`, `server.log`, the compiled helper, the app window in `app\`, its WebView2 profile, the SDK download cache).
 
 The window uses the WebView2 runtime that comes with Windows 10/11 (the same engine as Edge, but a separate app). You can pin it to the taskbar while it's open: right-click its taskbar button › **Pin to taskbar**.
 
@@ -148,7 +153,7 @@ The window uses the WebView2 runtime that comes with Windows 10/11 (the same eng
 | `PORT` | `7799` (the tray picks a random free port) | Server port |
 | `TOKEN` | Random per launch | Access token |
 | `PROJECT_ROOTS` | Documents, Desktop, `~\source\repos`, `~\Projects`, `~\code`, `~\dev`, `~\src` | Comma-separated folders scanned for projects |
-| `LOG_DIR` | `%LOCALAPPDATA%\Storage Cleaner` | Log, helper and window profile folder |
+| `LOG_DIR` | `%LOCALAPPDATA%\Vela` | Log, helper and window profile folder |
 | `NO_OPEN` | Unset | Set to `1` to stop the server opening a browser |
 
 ---
@@ -159,7 +164,7 @@ The window uses the WebView2 runtime that comes with Windows 10/11 (the same eng
 | --- | --- |
 | No tray icon | It may be hidden under **^**. Drag it to the taskbar, or turn it on in Settings › Personalization › Taskbar › Other system tray icons. |
 | The icon shows `!` | The server stopped. Right-click › **Restart server**, or check `server.log` (right-click › Open log folder). |
-| "Node.js was not found" | `winget install OpenJS.NodeJS.LTS`, then open Storage Cleaner again. |
+| "Node.js was not found" | `winget install OpenJS.NodeJS.LTS`, then open Vela again. |
 | "Could not build the helper" | The .NET Framework 4 compiler is missing. Turn on **.NET Framework 4.8 Advanced Services** in *Turn Windows features on or off*. |
 | An item is refused with "Quit … first" | Close that app (check the tray) and clean again. |
 | Some files were skipped | Windows or an open app is using them. They are cleared next time. |
@@ -171,4 +176,4 @@ The window uses the WebView2 runtime that comes with Windows 10/11 (the same eng
 powershell -ExecutionPolicy Bypass -File windows\install.ps1 -Uninstall
 ```
 
-Then delete the folder. Settings you changed on the Performance page stay as they are; switch them off first if you want Windows defaults back.
+Then delete the folder. Settings you changed under Booster › Performance settings stay as they are; switch them off first if you want Windows defaults back.
