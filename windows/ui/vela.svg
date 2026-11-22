@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Vela app icon. Same drawing as New-AppIcon in build-window.ps1. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0078d4"/>
+      <stop offset="1" stop-color="#8854ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="30" fill="url(#g)"/>
+  <path d="M134 46V178H204C196 124 172 80 134 46Z" fill="#fff"/>
+  <path d="M120 74V178H58C74 136 94 102 120 74Z" fill="#fff" fill-opacity=".8"/>
+  <path d="M50 192H206C198 206 186 212 170 212H86C70 212 58 206 50 192Z" fill="#fff"/>
+  <path d="M194 38L198.2 57.8 218 62 198.2 66.2 194 86 189.8 66.2 170 62 189.8 57.8Z" fill="#fff"/>
+</svg>
