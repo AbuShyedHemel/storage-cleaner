@@ -15,9 +15,9 @@ See what is filling your disk, clear what is safe, uninstall apps with their lef
 
 [Install](#installation) · [Features](#features) · [Safety](#safety) · [How it works](#how-it-works)
 
-<a href="docs/deckhand.mp4"><img src="docs/video.jpg" width="860" alt="Watch the 30-second Deckhand video"></a>
+<img src="docs/video.gif" width="860" alt="Deckhand product video: a cluttered desk clears itself, then the app cleans caches, uninstalls an app, finds duplicates and lists ports">
 
-<sub>Watch the 30-second video (with sound)</sub>
+<sub><a href="https://github.com/AbuShyedHemel/storage-cleaner/raw/main/docs/deckhand.mp4">Download the full video</a> (1080p, with sound, 9 MB)</sub>
 
 </div>
 
