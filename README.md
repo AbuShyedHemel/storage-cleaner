@@ -13,7 +13,7 @@ See what is filling your disk, clear what is safe, uninstall apps with their lef
 ![Dependencies](https://img.shields.io/badge/dependencies-none-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-2ea44f)
 
-[Install](#installation) · [Features](#features) · [Safety](#safety) · [How it works](#how-it-works)
+**[Download for Mac](https://github.com/AbuShyedHemel/storage-cleaner/releases/latest)** · [Install](#installation) · [Features](#features) · [Safety](#safety) · [How it works](#how-it-works)
 
 <img src="docs/video.gif" width="860" alt="Deckhand product video: a cluttered desk clears itself, then the app cleans caches, uninstalls an app, finds duplicates and lists ports">
 
@@ -200,6 +200,16 @@ No npm packages are needed. The server uses only Node's standard library.
 
 ## Installation
 
+### Download
+
+1. Get the disk image for your Mac from the [latest release](https://github.com/AbuShyedHemel/storage-cleaner/releases/latest): **Apple Silicon** for M1 and later, **Intel** for older Macs. Not sure? Apple menu › About This Mac shows the chip.
+2. Open it and drag Deckhand to Applications.
+3. Open Deckhand. A drive icon appears in the menu bar.
+
+> **First launch:** because the app is signed ad hoc rather than with a Developer ID, macOS blocks a downloaded copy the first time. Try to open it, then go to System Settings › Privacy & Security and choose **Open Anyway**. On macOS 14 and earlier you can also right-click the app and choose **Open**.
+
+### Build from source
+
 Build and install it with one script:
 
 ```bash
@@ -211,15 +221,13 @@ open "/Applications/Deckhand.app"
 
 `build.sh` compiles the Swift wrapper, bundles the web files into the app, and signs it ad hoc. Without `--install` it builds `Deckhand.app` in the project folder only.
 
-### Disk image
+### Build the disk images
 
 ```bash
 ./mac-app/build.sh --dmg
 ```
 
 This creates two files in the project folder, `Deckhand <version> (Apple Silicon).dmg` and `Deckhand <version> (Intel).dmg`. Each has the official Node.js build for that chip inside, downloaded once from nodejs.org and checked against a fixed checksum, so nothing else has to be installed. Open the one for your Mac and drag the app to Applications.
-
-> **First launch:** because the app is signed ad hoc rather than with a Developer ID, macOS blocks a downloaded copy the first time. Try to open it, then go to System Settings › Privacy & Security and choose **Open Anyway**. On macOS 14 and earlier you can also right-click the app and choose **Open**.
 
 ---
 
