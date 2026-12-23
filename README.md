@@ -15,10 +15,9 @@ See what is filling your disk, clear what is safe, uninstall apps with their lef
 
 [Install](#installation) · [Features](#features) · [Safety](#safety) · [How it works](#how-it-works)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/cleanup-dark.png">
-  <img src="docs/cleanup.png" width="860" alt="Deckhand's Clean up screen, with safe items ticked and risky items listed separately">
-</picture>
+<a href="docs/deckhand.mp4"><img src="docs/video.jpg" width="860" alt="Watch the 30-second Deckhand video"></a>
+
+<sub>Watch the 30-second video (with sound)</sub>
 
 </div>
 
@@ -31,12 +30,21 @@ See what is filling your disk, clear what is safe, uninstall apps with their lef
 
 ## A quick look
 
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/cleanup-dark.png">
+  <img src="docs/cleanup.png" width="860" alt="Deckhand's Clean up screen, with safe items ticked and risky items listed separately">
+</picture>
+
+</div>
+
 | | |
 | :---: | :---: |
 | <img src="docs/uninstall.png" alt="Uninstall dialog listing an app and its files"><br>**Uninstall completely.** The app and the files it left in your Library. | <img src="docs/duplicates.png" alt="Duplicate files grouped with their copies"><br>**Find duplicates.** Same content, and one copy always stays. |
 | <img src="docs/browse.png" alt="Browse screen with the biggest apps and folders"><br>**See what is big.** Apps, folders and large files, sorted by size. | <img src="docs/ports.png" alt="Ports screen in dark mode with running local servers"><br>**Free a port.** Every local server, with one click to open or stop it. |
 
-<sub>Screenshots use sample data.</sub>
+<sub>Screenshots and the video use sample data. The desk scenes in the video were made with Google Flow.</sub>
 
 Ports and AI (Claude account switching and AI tool overview) are for developers and can be turned off in Settings. Before version 2.0 the app was called Storage Cleaner.
 
