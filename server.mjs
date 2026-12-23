@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Mac Storage Cleaner: a local-only web UI that shows where disk space goes
+// Deckhand: a local-only web UI that shows where disk space goes
 // and clears known-safe caches and build output on click.
 //
-//   node server.mjs            (or double-click "Storage Cleaner.command")
+//   node server.mjs            (or double-click "Deckhand.command")
 //
 // Env: PORT (default 7788), TOKEN, LOG_DIR (where actions.log goes), PROJECT_ROOTS (comma list of folders to scan for
-// node_modules/.next/etc; default ~/Documents,~/Projects,~/Developer,~/code).
+// node_modules/.next/etc; overrides the folders chosen in Settings), APP_DIRS (comma list, where to look for apps).
 
 import http from 'node:http';
 import { execFile } from 'node:child_process';
@@ -16,15 +16,18 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createDev } from './dev.mjs';
+import { createAccounts } from './accounts.mjs';
+import { createAI } from './ai.mjs';
+import { createSettings } from './settings.mjs';
+import { createApps } from './apps.mjs';
+import { createDuplicates } from './duplicates.mjs';
 
 const HOME = os.homedir();
 const PORT = Number(process.env.PORT || 7788);
 const TOKEN = process.env.TOKEN || crypto.randomBytes(16).toString('hex');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOG_DIR = process.env.LOG_DIR || HERE;
-const PROJECT_ROOTS = (process.env.PROJECT_ROOTS ||
-  ['Documents', 'Projects', 'Developer', 'code', 'dev', 'src'].map((d) => path.join(HOME, d)).join(','))
-  .split(',').map((s) => s.trim()).filter(Boolean);
+const envList = (s) => (s ? s.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
 
 const h = (...p) => path.join(HOME, ...p);
 
@@ -84,19 +87,20 @@ async function moveToTrash(p) {
   try {
     await fs.rename(p, dest);
   } catch (e) {
-    if (e.code !== 'EXDEV') throw e;
-    // Other volume: ask Finder, which handles per-volume trash.
+    if (!['EXDEV', 'EACCES', 'EPERM'].includes(e.code)) throw e;
+    // Another volume, or an app installed for every user: ask Finder, which has per-volume trash and can ask for a password.
     const r = await run('osascript', ['-e', `tell application "Finder" to delete (POSIX file ${JSON.stringify(p)})`]);
     if (r.code) throw new Error(r.stderr || 'Finder could not move it to Trash');
   }
 }
 
+// Used is everything that isn't free: df's own figure leaves out macOS and the other volumes on the same disk.
 async function diskInfo() {
   const target = existsSync('/System/Volumes/Data') ? '/System/Volumes/Data' : '/';
   const { stdout } = await run('df', ['-k', target]);
   const cols = stdout.trim().split('\n').pop().split(/\s+/);
-  const total = +cols[1] * 1024, used = +cols[2] * 1024, free = +cols[3] * 1024;
-  return { total, used, free };
+  const total = +cols[1] * 1024, free = +cols[3] * 1024;
+  return { total, used: total - free, free };
 }
 
 async function hasCmd(c) { return (await run('/bin/sh', ['-c', `command -v ${c}`])).code === 0; }
@@ -119,9 +123,9 @@ const vscodeLike = (app) => ['Cache', 'CachedData', 'CachedExtensionVSIXs', 'Cod
   .map((d) => h('Library/Application Support', app, d));
 
 const CATALOG = [
-  dirItem('lib-caches', 'System & apps', 'App caches (~/Library/Caches)', 'safe',
+  dirItem('lib-caches', 'System & apps', 'App caches', 'safe',
     'Every app rebuilds its cache as needed. Quit big apps first for the best result.', [h('Library/Caches')], { contents: true }),
-  dirItem('lib-logs', 'System & apps', 'App logs (~/Library/Logs)', 'safe',
+  dirItem('lib-logs', 'System & apps', 'App logs', 'safe',
     'Old diagnostic logs. Nothing depends on them.', [h('Library/Logs')], { contents: true }),
   dirItem('trash', 'System & apps', 'Trash', 'caution',
     'Permanently deletes what is in the Trash. Cannot be undone.', [h('.Trash')], { contents: true }),
@@ -136,7 +140,7 @@ const CATALOG = [
     'Yarn re-downloads packages on the next install.', [h('.yarn/berry/cache')]),
   dirItem('go', 'Package managers', 'Go module cache', 'safe',
     'Go re-downloads modules on the next build.', [h('go/pkg/mod')]),
-  dirItem('uv', 'Package managers', 'uv / pip caches (~/.cache)', 'safe',
+  dirItem('uv', 'Package managers', 'uv and pip caches', 'safe',
     'Python tools re-download what they need.', [h('.cache/uv'), h('.cache/pip')]),
   dirItem('gradle', 'Package managers', 'Gradle caches', 'safe',
     'Android/Gradle builds re-download dependencies once.', [h('.gradle/caches')]),
@@ -173,17 +177,17 @@ async function dockerItems() {
     return +m[1] * ({ B: 1, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2]] || 1);
   };
   const mk = (id, name, risk, note, row, args) => ({
-    id, group: 'Docker', name, risk, note, size: bytes(row?.Reclaimable), total: bytes(row?.Size),
+    id, group: 'Docker', name, risk, note, size: bytes(row?.Reclaimable), total: bytes(row?.Size), warn: risk === 'danger' ? 'Volumes can hold databases' : '',
     async clear() { const x = await run('docker', args); if (x.code) throw new Error(x.stderr || 'docker failed'); },
   });
   return [
     mk('docker-build', 'Docker build cache', 'safe', 'Next image build is slower once. Images and containers are untouched.',
       rows['Build Cache'], ['builder', 'prune', '-a', '-f']),
-    mk('docker-images', 'Docker images not used by any container', 'caution', 'They are pulled or rebuilt again when needed.',
+    mk('docker-images', 'Unused Docker images', 'caution', 'They are pulled or rebuilt again when needed.',
       rows['Images'], ['image', 'prune', '-a', '-f']),
     mk('docker-containers', 'Stopped Docker containers', 'caution', 'Stopped containers and their writable data are removed.',
       rows['Containers'], ['container', 'prune', '-f']),
-    mk('docker-volumes', 'Docker volumes not used by any container', 'danger', 'Can contain database data. Only clear if you are sure.',
+    mk('docker-volumes', 'Unused Docker volumes', 'danger', 'Can contain database data. Only clear if you are sure.',
       rows['Local Volumes'], ['volume', 'prune', '-a', '-f']),
   ];
 }
@@ -197,8 +201,8 @@ async function scanCleanables() {
   const docker = await dockerItems();
   const all = [...docker, ...measured].filter((it) => it.size > 0 || it.disabled);
   for (const it of all) if (it.clear) registry.set(it.id, it);
-  return all.map(({ id, group, name, risk, note, size, paths, disabled }) =>
-    ({ id, group, name, risk, note, size, disabled: !!disabled, paths: (paths || []).map(tilde) }));
+  return all.map(({ id, group, name, risk, note, size, paths, disabled, warn }) =>
+    ({ id, group, name, risk, note, size, disabled: !!disabled, warn: warn || '', paths: (paths || []).map(tilde) }));
 }
 
 const BUILD_DIRS = {
@@ -233,7 +237,7 @@ async function lastActivity(root) {
 }
 
 async function scanProjects() {
-  const roots = PROJECT_ROOTS.filter(existsSync);
+  const roots = settings.folders().filter(existsSync);
   const names = Object.keys(BUILD_DIRS);
   const found = [];
   for (const root of roots) {
@@ -274,7 +278,7 @@ async function scanLargeFiles(minMB = 500) {
 // ---------- ~/Library intelligence ----------
 // Measures the big folders inside ~/Library, recognises what they are, and says
 // whether they can be cleared. Anything it does not recognise is info only (no
-// clear action): use Explore folders to look inside. Same rule as the rest of
+// clear action): Browse lets you look inside. Same rule as the rest of
 // the server: the UI sends an id, never a path.
 
 const LIB = h('Library');
@@ -283,7 +287,7 @@ const CHROMIUM_CACHES = ['Cache', 'Code Cache', 'GPUCache', 'GraphiteDawnCache',
   'DawnWebGPUCache', 'GPUPersistentCache', 'CachedData', 'CachedExtensionVSIXs'];
 const BROWSERS = /^(Google|Arc|Firefox|BraveSoftware|Microsoft Edge|Vivaldi|Chromium)$/;
 const PROC_ALIAS = { Code: /Visual Studio Code/i, Google: /Google Chrome/i, 'Docker Desktop': /Docker\.app|com\.docker/ };
-const OVERLAP = { Code: 'VS Code caches', Cursor: 'Cursor caches' }; // already in the Clean up tab
+const OVERLAP = { Code: 'VS Code caches', Cursor: 'Cursor caches' }; // already in the catalog above
 
 // Exact folders we know. clear: 'self' deletes the folder, 'contents' empties it.
 const LIB_RULES = {
@@ -292,7 +296,7 @@ const LIB_RULES = {
   'Application Support/Code/WebStorage': { name: 'VS Code web storage', risk: 'caution', clear: 'contents', needsQuit: true,
     proc: /Visual Studio Code/i, note: 'Extension and webview local storage. Rebuilt, but extension UI state resets. Quit VS Code first.' },
   'Containers/com.docker.docker': { name: 'Docker Desktop data', risk: 'danger', clear: 'data', needsQuit: true,
-    proc: /Docker\.app|com\.docker/, note: 'All images, containers and volumes. Volumes can hold databases.' },
+    proc: /Docker\.app|com\.docker/, note: 'All images, containers and volumes.', warn: 'Volumes can hold databases' },
 };
 
 async function psOut() { return (await run('ps', ['-axo', 'comm='])).stdout; }
@@ -309,7 +313,7 @@ async function dockerNote() {
 async function scanLibrary() {
   const ps = await psOut();
   const items = [];
-  const mk = ({ rel, area, name, risk, note, size, proc, needsQuit, clear, paths, overlap }) => {
+  const mk = ({ rel, area, name, risk, note, size, proc, needsQuit, clear, paths, overlap, warn }) => {
     const running = !!proc && proc.test(ps);
     const id = 'lib:' + crypto.createHash('sha1').update(rel + '|' + name).digest('hex').slice(0, 12);
     const abs = paths || [path.join(LIB, rel)];
@@ -321,7 +325,7 @@ async function scanLibrary() {
         else await rmForce(p);
       }
     } });
-    items.push({ id, area, name, risk, note, size, running, canClear: !!clear, overlap: overlap || null, paths: abs.map(tilde) });
+    items.push({ id, area, name, risk, note, size, running, canClear: !!clear, warn: warn || '', overlap: overlap || null, paths: abs.map(tilde) });
   };
   const fromRule = async (rel, area, size) => {
     const r = LIB_RULES[rel];
@@ -359,7 +363,7 @@ async function scanLibrary() {
     if (rest >= 50 * MB) {
       mk({ rel: c.rel, area: 'Application Support', name: c.name, risk: 'info', size: rest, proc,
         note: BROWSERS.test(c.name) ? 'Browser profile: bookmarks, passwords, extensions and history live here. Clear its cache from the browser settings.'
-          : `Settings and data for ${c.name}${cacheSize >= 20 * MB ? ' (without the caches above)' : ''}. Not recognised as clearable. Use Explore folders to look inside.` });
+          : `Settings and data for ${c.name}${cacheSize >= 20 * MB ? ' (without the caches above)' : ''}. Not recognised as clearable.` });
     }
   }
 
@@ -417,13 +421,28 @@ function canTrash(p) {
 function tilde(p) { return p === HOME ? '~' : p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p; }
 function untilde(p) { return p === '~' ? HOME : p.startsWith('~/') ? path.join(HOME, p.slice(2)) : p; }
 
-// ---------- developer tools (dev.mjs) ----------
+// ---------- the other modules ----------
 
-const dev = createDev({ run, tilde, untilde, roots: PROJECT_ROOTS, home: HOME });
-// Dev servers started from here die with us (the menu bar app sends SIGTERM on quit).
-for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => { dev.stopAll(); process.exit(0); });
+const dev = createDev({ run, tilde, home: HOME });
+const accounts = createAccounts({ home: HOME });
+const ai = createAI({ run, tilde, home: HOME });
+const settings = createSettings({ home: HOME, tilde, untilde, envFolders: envList(process.env.PROJECT_ROOTS) });
+const apps = createApps({ run, pool, sizeBytes, moveToTrash, tilde, untilde, home: HOME, appDirs: envList(process.env.APP_DIRS) });
+const duplicates = createDuplicates({ run, pool, moveToTrash, tilde, untilde, home: HOME });
 
 // ---------- http ----------
+
+// The page is index.html with the files it names in ui/ put in place. They are read on each load, so there is no
+// build step, and they are never served on their own: everything stays behind the token.
+async function page() {
+  const html = await fs.readFile(path.join(HERE, 'index.html'), 'utf8');
+  const names = [...html.matchAll(/<!-- (ui\/[\w-]+\.(css|js)) -->/g)];
+  const files = new Map(await Promise.all(names.map(async ([tag, name, type]) => {
+    const text = await fs.readFile(path.join(HERE, name), 'utf8');
+    return [tag, type === 'css' ? `<style>\n${text}</style>` : `<script>\n${text}//# sourceURL=${name}\n</script>`];
+  })));
+  return html.replace(/<!-- ui\/[\w-]+\.(?:css|js) -->/g, (tag) => files.get(tag));
+}
 
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -445,15 +464,20 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/' && req.method === 'GET') {
       if (url.searchParams.get('t') !== TOKEN) return send(res, 403, 'Open the link printed in the terminal.', 'text/plain');
-      return send(res, 200, await fs.readFile(path.join(HERE, 'index.html'), 'utf8'), 'text/html; charset=utf-8');
+      return send(res, 200, await page(), 'text/html; charset=utf-8');
     }
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'not found' });
     if (req.headers['x-token'] !== TOKEN) return send(res, 403, { error: 'bad token' });
 
     const route = `${req.method} ${url.pathname}`;
-    if (route === 'GET /api/disk') return send(res, 200, await diskInfo());
+    if (route === 'GET /api/disk') return send(res, 200, { ...await diskInfo(), alertBelow: settings.alertBelow() });
+    if (route === 'GET /api/settings') return send(res, 200, await settings.get());
+    if (route === 'GET /api/apps') return send(res, 200, await apps.scan());
+    if (route === 'GET /api/apps/files') return send(res, 200, await apps.files(url.searchParams.get('id')));
+    if (route === 'GET /api/duplicates') return send(res, 200, await duplicates.scan());
     if (route === 'GET /api/cleanables') return send(res, 200, await scanCleanables());
     if (route === 'GET /api/projects') return send(res, 200, await scanProjects());
+    if (route === 'GET /api/ai') return send(res, 200, await ai.scan());
     if (route === 'GET /api/library') return send(res, 200, await scanLibrary());
     if (route === 'GET /api/large') return send(res, 200, await scanLargeFiles(+url.searchParams.get('min') || 500));
     if (route === 'GET /api/explore') {
@@ -463,10 +487,14 @@ const server = http.createServer(async (req, res) => {
 
     const body = req.method === 'POST' ? await readBody(req) : {};
     // Audit trail: every action that changes files is logged with a timestamp.
-    if (req.method === 'POST' && !['POST /api/reveal', 'POST /api/dev/open', 'POST /api/dev/forget'].includes(route)) {
+    if (req.method === 'POST' && !['POST /api/reveal', 'POST /api/dev/open'].includes(route)) {
       const line = `${new Date().toISOString()} ${route} ${JSON.stringify(body)}\n`;
       process.stdout.write(line);
       await fs.appendFile(path.join(LOG_DIR, 'actions.log'), line).catch(() => {});
+    }
+    if (url.pathname.startsWith('/api/accounts')) {
+      const out = await accounts.handle(route, body);
+      if (out !== undefined) return send(res, 200, out);
     }
     if (url.pathname.startsWith('/api/dev/')) {
       const out = await dev.handle(route, url, body);
@@ -495,6 +523,12 @@ const server = http.createServer(async (req, res) => {
       const disk = await diskInfo();
       return send(res, 200, { ok: true, freed: Math.max(0, disk.free - before), disk });
     }
+    if (route === 'POST /api/settings') return send(res, 200, await settings.update(body));
+    if (route === 'POST /api/apps/uninstall' || route === 'POST /api/duplicates/trash') {
+      const out = route.includes('/apps/') ? await apps.uninstall(body.id, body.paths) : await duplicates.trash(body.paths);
+      exploreCache.clear();
+      return send(res, 200, { ...out, disk: await diskInfo() });
+    }
     if (route === 'POST /api/reveal') {
       const p = path.resolve(untilde(String(body.path || '')));
       if (!existsSync(p)) return send(res, 400, { error: 'Not found' });
@@ -507,8 +541,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Started by the Mac app: stop when it is gone, even if it crashed and could not stop us.
+if (process.env.WITH_APP) setInterval(() => { if (process.ppid === 1) process.exit(); }, 2000).unref();
+
 server.listen(PORT, '127.0.0.1', () => {
   const link = `http://127.0.0.1:${PORT}/?t=${TOKEN}`;
-  console.log(`\n  Mac Storage Cleaner is running.\n  Open: ${link}\n  Press Ctrl+C to stop.\n`);
+  console.log(`\n  Deckhand is running.\n  Open: ${link}\n  Press Ctrl+C to stop.\n`);
   if (!process.env.NO_OPEN) run('open', [link]);
 });

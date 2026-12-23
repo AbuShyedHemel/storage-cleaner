@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Double-click to open Storage Cleaner in your browser. Close this window to stop it.
+# Double-click to open Deckhand in your browser. Close this window to stop it.
 cd "${0:A:h}"
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh" >/dev/null 2>&1

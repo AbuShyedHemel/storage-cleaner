@@ -1,6 +1,8 @@
 # Build output (recreate with mac-app/build.sh)
 *.app/
+*.dmg
 # Local audit log of cleanup actions
 actions.log
 .DS_Store
 node_modules/
+mac-app/.cache/
